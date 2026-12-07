@@ -37,13 +37,14 @@ jobs:
             agy_ide_bridge/go.sum
             netcap/go.sum
 
-      - name: Install Android SDK packages
+      - name: Accept Android SDK licenses
         shell: bash
         run: |
-          sdkmanager --version
-          # Disable pipefail here because yes receives SIGPIPE when sdkmanager finishes.
-          (set +o pipefail; yes | sdkmanager --licenses)
-          sdkmanager 'platforms;android-37.1' 'platforms;android-36' 'build-tools;36.0.0'
+          SDKM=$(command -v sdkmanager || find "${ANDROID_HOME:-/usr/local/lib/android/sdk}" -maxdepth 4 -type f -name sdkmanager | head -n 1 || true)
+          if [ -n "$SDKM" ]; then
+            (set +o pipefail; yes | "$SDKM" --licenses >/dev/null || true)
+          fi
+          ls -la "${ANDROID_HOME:-/usr/local/lib/android/sdk}/licenses" || true
 
       - uses: gradle/actions/setup-gradle@v4
 
@@ -102,7 +103,8 @@ jobs:
           release=(app/build/outputs/apk/release/*.apk)
           bundle=(app/build/outputs/bundle/release/*.aab)
           [[ ${#debug[@]} == 1 && ${#release[@]} == 1 && ${#bundle[@]} == 1 ]]
-          apksigner="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          apksigner=$(ls -1 "${ANDROID_HOME:-/usr/local/lib/android/sdk}"/build-tools/*/apksigner | sort -V | tail -n 1)
+          test -x "$apksigner"
           "$apksigner" verify "${debug[0]}"
           "$apksigner" verify "${release[0]}"
           verification=$(LC_ALL=C jarsigner -verify "${bundle[0]}")
