@@ -76,6 +76,15 @@ object JarvisPreferences {
     // ---- voice output
     /** "android" (device TTS), "google_cloud" or "openai" (any OpenAI-compatible /audio/speech API). */
     val ttsEngine = pref("tts_engine", "android")
+    const val ENGLISH_INDIA = "en-IN"
+    const val TAMIL_INDIA = "ta-IN"
+    const val TANGLISH = "tanglish"
+
+    /** Tanglish uses Tamil for Tamil script and Indian English for Latin-script text. */
+    fun speechOutputLocale(preset: String, text: String): String =
+        if (preset != TANGLISH) preset
+        else if (text.any { it in '\u0B80'..'\u0BFF' }) TAMIL_INDIA else ENGLISH_INDIA
+
     val ttsVoice = pref("tts_voice", "")
     val ttsLanguage = pref("tts_language", "")
     val ttsRate = pref("tts_rate", 1.0f)

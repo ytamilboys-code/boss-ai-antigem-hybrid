@@ -2,6 +2,7 @@ package ai.antigem.data.jarvis
 
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -9,6 +10,7 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import ai.antigem.data.audio.SpeechTranscriber
+import ai.antigem.i18n.L
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -29,6 +31,7 @@ class AndroidSpeechTranscriber(
     private val _amp = MutableStateFlow(0.08f)
     override val latestAmplitude: StateFlow<Float> = _amp.asStateFlow()
 
+    private var tanglishSwitchFailed = false
     private var recognizer: SpeechRecognizer? = null
     @Volatile private var active = false
     @Volatile private var paused = false
@@ -52,7 +55,10 @@ class AndroidSpeechTranscriber(
         active = true
         paused = false
         lastPartial = ""
-        main.post { begin() }
+        main.post {
+            tanglishSwitchFailed = false
+            begin()
+        }
     }
 
     private fun begin() {
@@ -68,10 +74,20 @@ class AndroidSpeechTranscriber(
 
     private fun listen() {
         if (!active || paused) return
+        val preset = language()
+        val tanglish = preset == JarvisPreferences.TANGLISH
+        if (!tanglish) tanglishSwitchFailed = false
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, language().ifBlank { "en" })
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, if (tanglish) JarvisPreferences.TAMIL_INDIA else preset.ifBlank { "en" })
+            if (tanglish && !tanglishSwitchFailed && Build.VERSION.SDK_INT >= 34) {
+                putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_SWITCH, RecognizerIntent.LANGUAGE_SWITCH_BALANCED)
+                putStringArrayListExtra(
+                    RecognizerIntent.EXTRA_LANGUAGE_SWITCH_ALLOWED_LANGUAGES,
+                    arrayListOf(JarvisPreferences.TAMIL_INDIA, JarvisPreferences.ENGLISH_INDIA)
+                )
+            }
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, app.packageName)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
         }
@@ -118,6 +134,15 @@ class AndroidSpeechTranscriber(
                     lastPartial = ""
                     if (t.isNotBlank()) onFinal(t)
                     main.postDelayed({ listen() }, 250)
+                }
+                SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED, SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> {
+                    if (language() == JarvisPreferences.TANGLISH && !tanglishSwitchFailed && Build.VERSION.SDK_INT >= 34) {
+                        tanglishSwitchFailed = true
+                        main.postDelayed({ listen() }, 250)
+                    } else {
+                        active = false
+                        this@AndroidSpeechTranscriber.onError(L.jarvis.settings.speechLanguageUnavailable)
+                    }
                 }
                 SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> main.postDelayed({ begin() }, 600)
                 SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> {

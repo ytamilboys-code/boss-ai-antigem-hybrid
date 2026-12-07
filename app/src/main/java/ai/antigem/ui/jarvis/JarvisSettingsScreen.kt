@@ -576,6 +576,12 @@ fun JarvisSettingsSectionPage(page: JarvisSettingsPage, cardBg: Color, cardBorde
                     JChips(listOf("auto" to L.jarvis.settings.sameAsAgent, "claude" to L.common.claude, "agy" to L.common.antigravity, "android" to L.jarvis.settings.thisDevice), stt) { P.sttEngine.set(it) }
                     JHint(L.jarvis.settings.thisDeviceUsesAndroidsRecognizerAnd)
                     val lang by P.sttLanguage.state.collectAsState()
+                    SearchableSetting(
+                        SettingsSection.JARVIS_LISTEN, L.jarvis.settings.speechInputPreset,
+                        hint = L.jarvis.settings.speechInputPresetHint, keywords = "stt Tamil Tanglish en-IN ta-IN"
+                    ) {
+                        JSpeechPresets(L.jarvis.settings.speechInputPreset, L.jarvis.settings.speechInputPresetHint, lang) { P.sttLanguage.set(it) }
+                    }
                     SearchableSetting(SettingsSection.JARVIS_LISTEN, L.jarvis.settings.languageEGEnHiEs, keywords = "speech recognition locale") {
                         JField(L.jarvis.settings.languageEGEnHiEs, lang) { P.sttLanguage.set(it) }
                     }
@@ -620,6 +626,12 @@ fun JarvisSettingsSectionPage(page: JarvisSettingsPage, cardBg: Color, cardBorde
                     JChips(listOf("android" to L.jarvis.settings.thisDevice, "google_cloud" to L.jarvis.settings.googleCloud, "openai" to "OpenAI-compatible"), engine) { P.ttsEngine.set(it) }
                     val voice by P.ttsVoice.state.collectAsState()
                     val language by P.ttsLanguage.state.collectAsState()
+                    SearchableSetting(
+                        SettingsSection.JARVIS_VOICE, L.jarvis.settings.speechOutputPreset,
+                        hint = L.jarvis.settings.speechOutputPresetHint, keywords = "tts Tamil male Tanglish en-IN ta-IN"
+                    ) {
+                        JSpeechPresets(L.jarvis.settings.speechOutputPreset, L.jarvis.settings.speechOutputPresetHint, language) { P.ttsLanguage.set(it) }
+                    }
                     if (engine == "android") {
                         var voices by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
                         var menu by remember { mutableStateOf(false) }
@@ -652,6 +664,9 @@ fun JarvisSettingsSectionPage(page: JarvisSettingsPage, cardBg: Color, cardBorde
                             val base by P.ttsBaseUrl.state.collectAsState()
                             val model by P.ttsModel.state.collectAsState()
                             JField("Base URL (default https://api.openai.com/v1)", base) { P.ttsBaseUrl.set(it) }
+                            SearchableSetting(SettingsSection.JARVIS_VOICE, L.jarvis.settings.languageOptionalEGEnUs, keywords = "tts locale accent fallback") {
+                                JField(L.jarvis.settings.languageOptionalEGEnUs, language) { P.ttsLanguage.set(it) }
+                            }
                             SearchableSetting(SettingsSection.JARVIS_VOICE, L.jarvis.settings.modelDefaultTts1, keywords = "tts openai") {
                                 JField(L.jarvis.settings.modelDefaultTts1, model) { P.ttsModel.set(it) }
                             }
@@ -671,7 +686,13 @@ fun JarvisSettingsSectionPage(page: JarvisSettingsPage, cardBg: Color, cardBorde
                     }
                     val err by JarvisVoice.lastError.collectAsState()
                     err?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.error) }
-                    OutlinedButton(onClick = { scope.launch { JarvisVoice.speak(L.jarvis.settings.helloImJarvisThisIsHow, wait = false) } }) { Text(L.jarvis.settings.testVoice) }
+                    val sample = when (language) {
+                        P.ENGLISH_INDIA -> "Hello, I'm Boss. This is how I sound."
+                        P.TAMIL_INDIA -> "வணக்கம்! நான் Boss. இது என் குரல்."
+                        P.TANGLISH -> "Vanakkam! Naan Boss. Idhu en voice."
+                        else -> L.jarvis.settings.helloImJarvisThisIsHow
+                    }
+                    OutlinedButton(onClick = { scope.launch { JarvisVoice.speak(sample, wait = false) } }) { Text(L.jarvis.settings.testVoice) }
                     val progress by P.speakProgress.state.collectAsState()
                     SearchableSetting(
                         SettingsSection.JARVIS_VOICE, L.jarvis.settings.speakProgressUpdates, hint = L.jarvis.settings.jarvisSaysAShortLineWhile,
@@ -1219,6 +1240,17 @@ private fun JSwitch(title: String, subtitle: String?, checked: Boolean, enabledS
         Spacer(Modifier.width(8.dp))
         Switch(checked = checked, onCheckedChange = onChange, enabled = enabledSwitch, modifier = Modifier.mergedIntoRow())
     }
+}
+
+@Composable
+private fun JSpeechPresets(title: String, hint: String, selected: String, onSelect: (String) -> Unit) {
+    Text(title, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+    JChips(listOf(
+        JarvisPreferences.ENGLISH_INDIA to L.jarvis.settings.speechEnglishIndia,
+        JarvisPreferences.TAMIL_INDIA to L.jarvis.settings.speechTamilIndia,
+        JarvisPreferences.TANGLISH to L.jarvis.settings.speechTanglish
+    ), selected, onSelect)
+    JHint(hint)
 }
 
 @Composable

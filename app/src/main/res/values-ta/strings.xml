@@ -1,0 +1,25 @@
+<resources>
+    <string name="app_name">BOSS AI</string>
+    <string name="anti_term_name">AntiTerm</string>
+    <string name="interceptor_name">Interceptor</string>
+    <string name="termux_name">Termux</string>
+    <string name="accessibility_service_name">BOSS AI Android தானியக்கம்</string>
+    <string name="accessibility_service_description">BOSS AI Android தானியக்க MCP-உடன் நீங்கள் இணைக்கும் AI ஏஜெண்டுகள் இந்தச் சாதனத்தின் திரையைப் படிக்கவும், திரைப்பிடிப்பு எடுக்கவும், தட்டவும், விரலால் நகர்த்தவும், தட்டச்சு செய்யவும், செயலிகளைத் திறக்கவும் இது உதவுகிறது. ஏஜெண்ட் இக்கருவிகளில் ஒன்றை அழைக்கும்போது மட்டுமே இது செயல்படும்.</string>
+    <string name="copy_text">நகலெடு</string>
+    <string name="paste_text">ஒட்டு</string>
+    <string name="text_selection_more">மேலும்</string>
+    <string name="select_all">அனைத்தையும் தேர்ந்தெடு</string>
+    <string name="share_text">பகிர்</string>
+    <string name="select_url">URL-ஐத் தேர்ந்தெடு</string>
+    <string name="share_transcript">முனையப் பதிவைப் பகிர்</string>
+    <string name="reset_terminal">முனையத்தை மீட்டமை</string>
+    <string name="no_urls_found">முனையப் பதிவில் URL எதுவும் இல்லை</string>
+    <string name="widget_chats_label">உரையாடல்கள்</string>
+    <string name="widget_chats_description">சமீபத்திய அல்லது பின் செய்த உரையாடல்கள் மற்றும் அவற்றின் தற்போதைய நிலை</string>
+    <string name="widget_actions_label">விரைவுச் செயல்கள்</string>
+    <string name="widget_actions_description">புதிய உரையாடல், முனையம், உலாவி, குறியீடு, கோப்புகள் போன்றவற்றை ஒரே தட்டலில் திறக்கலாம்</string>
+    <string name="widget_scripts_label">ஸ்கிரிப்ட்கள்</string>
+    <string name="widget_scripts_description">Termux:Widget போல ~/.shortcuts கோப்புறையிலுள்ள ஸ்கிரிப்ட்களை இயக்கு</string>
+    <string name="shortcut_script_label">BOSS AI ஸ்கிரிப்ட்</string>
+    <string name="controls_scripts_label">BOSS AI ஸ்கிரிப்ட்கள்</string>
+</resources>

@@ -8,6 +8,7 @@ import android.media.MediaPlayer
 import android.os.Build
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.speech.tts.Voice
 import android.util.Base64
 import android.util.Log
 import kotlinx.coroutines.CompletableDeferred
@@ -235,14 +236,15 @@ object JarvisVoice {
 
     private suspend fun speakAndroid(text: String) {
         val engine = ensureTts() ?: return
+        val voiceName = JarvisPreferences.ttsVoice.value
+        val locale = JarvisPreferences.speechOutputLocale(JarvisPreferences.ttsLanguage.value, text)
+        val voices = if (voiceName.isNotBlank() || locale.startsWith("ta", ignoreCase = true)) {
+            withContext(Dispatchers.IO) { runCatching { engine.voices.orEmpty() }.getOrDefault(emptySet()) }
+        } else emptySet()
         withContext(Dispatchers.Main) {
             engine.setSpeechRate(JarvisPreferences.ttsRate.value.coerceIn(0.4f, 2.5f))
             engine.setPitch(JarvisPreferences.ttsPitch.value.coerceIn(0.4f, 2f))
-            val voiceName = JarvisPreferences.ttsVoice.value
-            val lang = JarvisPreferences.ttsLanguage.value
-            val chosen = if (voiceName.isNotBlank()) engine.voices?.firstOrNull { it.name == voiceName } else null
-            if (chosen != null) engine.voice = chosen
-            else if (lang.isNotBlank()) engine.language = Locale.forLanguageTag(lang)
+            selectAndroidVoice(engine, voices, voiceName, locale)
         }
         val id = "jarvis-" + System.nanoTime()
         val done = CompletableDeferred<Unit>()
@@ -273,6 +275,38 @@ object JarvisVoice {
         } finally {
             synchronized(ttsWaiters) { ttsWaiters.remove(id) }
         }
+    }
+
+    private val maleVoiceName = Regex("""(?:^|[^a-z])male(?:$|[^a-z])""", RegexOption.IGNORE_CASE)
+    private val maleVoiceFeatures = setOf("male", "gender=male", "gender:male", "gender_male")
+
+    // Android Voice has no standard gender field. Only use an explicit engine hint.
+    private fun isMaleVoice(voice: Voice): Boolean =
+        maleVoiceName.containsMatchIn(voice.name) || voice.features.orEmpty().any { it.lowercase() in maleVoiceFeatures }
+
+    private fun selectAndroidVoice(engine: TextToSpeech, voices: Set<Voice>, name: String, tag: String) {
+        val custom = voices.firstOrNull { it.name == name }
+        if (custom != null && engine.setVoice(custom) == TextToSpeech.SUCCESS) return
+        if (tag.isNotBlank()) {
+            val locale = Locale.forLanguageTag(tag)
+            val tamilVoices = if (locale.language == "ta") {
+                voices.filter { it.locale.language == "ta" && TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in it.features.orEmpty() }
+                    .sortedWith(compareByDescending<Voice> { isMaleVoice(it) }
+                        .thenByDescending { it.locale.country == locale.country }
+                        .thenBy { it.isNetworkConnectionRequired }
+                        .thenBy { it.name })
+            } else emptyList()
+            for (voice in tamilVoices.takeWhile(::isMaleVoice)) {
+                if (engine.setVoice(voice) == TextToSpeech.SUCCESS) return
+            }
+            if (engine.setLanguage(locale) >= TextToSpeech.LANG_AVAILABLE &&
+                TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in engine.voice?.features.orEmpty()
+            ) return
+            for (voice in tamilVoices.filterNot(::isMaleVoice)) {
+                if (engine.setVoice(voice) == TextToSpeech.SUCCESS) return
+            }
+        }
+        engine.defaultVoice?.let { engine.setVoice(it) }
     }
 
     /** Voices installed on the device, for the settings screen. */
@@ -313,7 +347,7 @@ object JarvisVoice {
     }
 
     private fun googleCloud(text: String, key: String): ByteArray? {
-        val lang = JarvisPreferences.ttsLanguage.value.ifBlank { "en-US" }
+        val lang = JarvisPreferences.speechOutputLocale(JarvisPreferences.ttsLanguage.value, text).ifBlank { "en-US" }
         val voice = JarvisPreferences.ttsVoice.value
         val body = JSONObject().apply {
             put("input", JSONObject().put("text", text))

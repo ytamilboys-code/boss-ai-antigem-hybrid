@@ -29,6 +29,12 @@
 
 ---
 
+## BOSS AI Hybrid
+
+BOSS AI Hybrid is a GPL-3.0 fork of AntiGem. It adds the Boss assistant branding and orb, Tamil and Tanglish language packs, and Boss speech presets. The original AntiGem work remains credited to its authors and contributors. [Upstream base](https://github.com/antigem/antigem/commit/a9d872a99695c7b31d36f436f9eb2d9ce8bd45eb)
+
+[Build guide](docs/BOSS_AI_BUILD_GUIDE.md) · [GPL and third-party notices](docs/GPL_COMPLIANCE_AND_NOTICES.md) · [Play Store checklist](docs/PLAY_STORE_CHECKLIST.md)
+
 ## See it in action
 
 <div align="center">
