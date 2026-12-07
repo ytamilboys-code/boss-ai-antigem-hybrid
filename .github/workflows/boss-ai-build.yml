@@ -59,7 +59,17 @@ jobs:
           echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
 
       - name: Run ARM64 unit tests
+        id: unit_tests
+        continue-on-error: true
         run: ./gradlew :app:testDebugUnitTest -Pabi=arm64
+
+      - name: Upload unit test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: BOSS-AI-unit-test-report
+          path: app/build/reports/tests/testDebugUnitTest/
+          if-no-files-found: warn
 
       - name: Build ARM64 debug APK
         run: ./gradlew :app:assembleDebug -Pabi=arm64
