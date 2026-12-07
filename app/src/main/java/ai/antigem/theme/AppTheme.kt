@@ -320,8 +320,8 @@ object ThemeTokens {
 
 /** The themes that come with the app. */
 object BuiltInThemes {
-    const val LIGHT_DEFAULT = "antigem_light"
-    const val DARK_DEFAULT = "discord"
+    const val LIGHT_DEFAULT = "boss_royal_light"
+    const val DARK_DEFAULT = "boss_royal_dark"
     /** The original AntiGem dark look (no longer the default; the id stays so a saved choice still finds it). */
     private const val ANTIGEM_DARK = "antigem_dark"
 
@@ -333,7 +333,7 @@ object BuiltInThemes {
 
     /** The original AntiGem look, exactly as before themes existed (other Material slots stay at Material's defaults). */
     private fun antigem(dark: Boolean) = AppTheme(
-        id = if (dark) ANTIGEM_DARK else LIGHT_DEFAULT,
+        id = if (dark) ANTIGEM_DARK else "antigem_light",
         name = if (dark) L.theme.appTheme.amberNight else L.theme.appTheme.porcelain,
         dark = dark, builtIn = true,
         about = if (dark) L.theme.appTheme.antigemsOriginalWarmDarkLookWith else L.theme.appTheme.antigemsOriginalCleanLightLookWith,
@@ -453,10 +453,31 @@ object BuiltInThemes {
         return AppTheme(id = id, name = name, dark = dark, about = about, builtIn = true, colors = m)
     }
 
+    private fun royal(dark: Boolean) = seeded(
+        id = if (dark) DARK_DEFAULT else LIGHT_DEFAULT,
+        name = if (dark) "BOSS AI Royal Dark" else "BOSS AI Royal Light",
+        about = if (dark) "Charcoal with royal red, gold and electric blue." else "Warm ivory with royal red, gold and electric blue.",
+        dark = dark,
+        bg = if (dark) 0xFF090B12 else 0xFFFFF9F2,
+        surface = if (dark) 0xFF111420 else 0xFFFFFCF8,
+        card = if (dark) 0xFF191D2A else 0xFFFFFFFF,
+        variant = if (dark) 0xFF272C3C else 0xFFF6E7E5,
+        text = if (dark) 0xFFFFF4E5 else 0xFF241822,
+        muted = if (dark) 0xFFB8BACC else 0xFF695563,
+        primary = 0xFFB51F32, secondary = 0xFFFFC247, tertiary = 0xFF35C8FF,
+        success = if (dark) 0xFF4ADE80 else 0xFF167342,
+        warning = if (dark) 0xFFFFC247 else 0xFF855000,
+        danger = if (dark) 0xFFFF7085 else 0xFFB51F32,
+        info = if (dark) 0xFF35C8FF else 0xFF006989,
+        codeBg = 0xFF090B12,
+        syntax = listOf(0xFFFF8C9E, 0xFFFFC247, 0xFF98E2A9, 0xFFFFAB73, 0xFF828BA2, 0xFF35C8FF, 0xFFFFC247, 0xFFE1E5EF)
+    )
+
     val all: List<AppTheme> by lazy {
         listOf(
             // light, best first: the first is the default and the first RECOMMENDED_COUNT are marked as recommended. The
             // themes with a wallpaper come right after the default (TEST)
+            royal(false),
             antigem(false),
             seeded("lavender", L.theme.appTheme.lavender, L.theme.appTheme.softLilacWithAVioletAccent, false,
                 0xFFF8F6FD, 0xFFF8F6FD, 0xFFFFFFFF, 0xFFECE7F8, 0xFF241B3A, 0xFF655B7F,
@@ -523,6 +544,7 @@ object BuiltInThemes {
                 0xFF268BD2, 0xFF2AA198, 0xFF6C71C4, 0xFF859900, 0xFFB58900, 0xFFDC322F, 0xFF268BD2,
                 0xFF002B36, listOf(0xFF859900, 0xFFB58900, 0xFF2AA198, 0xFFD33682, 0xFF657B83, 0xFF268BD2, 0xFFCB4B16, 0xFF93A1A1)),
             // dark: the same
+            royal(true),
             discord(),
             seeded("obsidian", L.theme.appTheme.obsidian, L.theme.appTheme.refinedDeepBlackWithLayeredSurfaces, true,
                 0xFF0D0E12, 0xFF0D0E12, 0xFF16181D, 0xFF1F2229, 0xFFECEDF0, 0xFF9297A3,

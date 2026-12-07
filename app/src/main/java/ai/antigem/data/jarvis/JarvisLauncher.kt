@@ -157,7 +157,7 @@ object JarvisLauncher {
 
     private fun shortcut(context: Context): ShortcutInfoCompat =
         ShortcutInfoCompat.Builder(context, SHORTCUT_ID)
-            .setShortLabel("Jarvis")
+            .setShortLabel("Boss")
             .setLongLabel(L.jarvis.launcher.talkToJarvis)
             .setIcon(ai.antigem.data.homescreen.ShortcutIcons.icon(context, SHORTCUT_ID) ?: IconCompat.createWithResource(context, R.drawable.ic_shortcut_jarvis))
             .setIntent(Intent(context, JarvisTalkActivity::class.java).setAction(ACTION_TALK))
@@ -179,7 +179,7 @@ object JarvisLauncher {
         ai.antigem.data.homescreen.ShortcutIconPicker.ask(
             context,
             ai.antigem.data.homescreen.ShortcutIconPicker.Request(
-                SHORTCUT_ID, "Jarvis", { IconCompat.createWithResource(it, R.drawable.ic_shortcut_jarvis) }
+                SHORTCUT_ID, "Boss", { IconCompat.createWithResource(it, R.drawable.ic_shortcut_jarvis) }
             ) { c -> if (!pinShortcut(c)) onFail(c) }
         )
     }
