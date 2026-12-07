@@ -155,12 +155,26 @@ val apkSuffix = when {
     else -> ""
 }
 
+fun buildSetting(name: String): String? =
+    System.getenv(name)?.takeIf { it.isNotBlank() }
+        ?: (findProperty(name) as? String)?.takeIf { it.isNotBlank() }
+
+val releaseStoreFile = (buildSetting("BOSS_AI_KEYSTORE_PATH") ?: buildSetting("RELEASE_STORE_FILE"))
+    ?.let { rootProject.file(it) }
+val releaseStorePassword = buildSetting("BOSS_AI_STORE_PASSWORD")
+val releaseKeyPassword = buildSetting("BOSS_AI_KEY_PASSWORD")
+val hasReleaseSigning = releaseStoreFile?.isFile == true && releaseStorePassword != null && releaseKeyPassword != null
+val telemetryDeckAppId = buildSetting("BOSS_AI_TELEMETRYDECK_APP_ID")?.trim().orEmpty()
+require(telemetryDeckAppId.isEmpty() || Regex("[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}").matches(telemetryDeckAppId)) {
+    "BOSS_AI_TELEMETRYDECK_APP_ID must be a UUID"
+}
+
 android {
     namespace = "ai.antigem"
     compileSdk = 37
     compileSdkMinor = 1
     defaultConfig {
-        applicationId = "ai.antigem"
+        applicationId = "ai.bossai1"
         minSdk = 24
         targetSdk = 28
         versionCode = appVersionCode
@@ -171,7 +185,7 @@ android {
         ndk { abiFilters += if (isX86) listOf("x86_64") else listOf("arm64-v8a", "armeabi-v7a") }
         // "arm64" or "x86_64": picks the glibc loader and the bundled glibc at run time
         buildConfigField("String", "TARGET_ABI", "\"$targetAbi\"")
-        // "", "-chroot" or "-x86_64": the release file the in-app updater downloads (AntiGem-v<version><suffix>.apk)
+        // "", "-chroot" or "-x86_64": the release file the in-app updater downloads (BOSS-AI-v<version><suffix>.apk)
         buildConfigField("String", "APK_SUFFIX", "\"$apkSuffix\"")
         // the Network Interceptor engine this APK downloads (NetcapManager checks the SHA-256)
         buildConfigField("String", "NETCAP_VERSION", "\"$netcapVersion\"")
@@ -180,6 +194,7 @@ android {
         buildConfigField("long", "NETCAP_SIZE", "${netcapSize}L")
         // a beta build (version.json's beta is newer than its stable release): its updater follows the betas too
         buildConfigField("boolean", "IS_BETA", "$isBetaBuild")
+        buildConfigField("String", "TELEMETRYDECK_APP_ID", "\"$telemetryDeckAppId\"")
     }
 
     // the glibc runtime of this build's CPU (assets/glibc-min-<abi>.tar.xz)
@@ -187,17 +202,17 @@ android {
     // a beta release is "AntiGem Beta" on the home screen (src/beta/res); debug builds stay "AntiGem Dev"
     if (isBetaBuild) sourceSets.getByName("release").res.srcDir("src/beta/res")
 
-    signingConfigs {
-        create("release") {
-            storeFile = file("release.jks")
-            storePassword = "123456"
-            keyAlias = "antigem"
-            keyPassword = "123456"
+    if (hasReleaseSigning) {
+        signingConfigs.create("release") {
+            storeFile = releaseStoreFile
+            storePassword = releaseStorePassword
+            keyAlias = buildSetting("BOSS_AI_KEY_ALIAS") ?: "bossai"
+            keyPassword = releaseKeyPassword
         }
     }
 
     // Local ports differ per app so they can all run side by side: the old com.termux build uses 1234/1235/8765,
-    // release (ai.antigem) 1236/1237/8767, debug (ai.antidev, see androidComponents below) 1238/1239/8768
+    // release 1236/1237/8767, debug 1238/1239/8768
     buildTypes {
         debug {
             buildConfigField("int", "BRIDGE_PORT", "1238")
@@ -213,7 +228,7 @@ android {
             buildConfigField("boolean", "HAS_CHROOT", "${hasChroot("release")}")
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfig = signingConfigs.getByName("release")
+            if (hasReleaseSigning) signingConfig = signingConfigs.getByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -222,8 +237,8 @@ android {
     }
 
     base {
-        // antiGem, antiGem-chroot or antiGem-x86_64
-        archivesName.set("antiGem$apkSuffix")
+        // BOSS-AI, BOSS-AI-chroot or BOSS-AI-x86_64
+        archivesName.set("BOSS-AI$apkSuffix")
     }
 
     compileOptions {
@@ -581,7 +596,7 @@ tasks.named("preBuild").configure { dependsOn(bundleMiniAppDocs) }
 
 /**
  * am.apk: the Java code of the Linux system's `am` command (termux-am), built from the termux-am submodule
- * (termux/TermuxAm, see termux-am-build/build.gradle.kts) so that it sends intents as ai.antigem. Termux's own one says
+ * (termux/TermuxAm, see termux-am-build/build.gradle.kts) so that it sends intents as the host app. Termux's own one says
  * com.termux, which Android refuses for this app; TermuxRelocation puts ours in place of it. Each app variant gets the
  * same build type of it (debug app: debug am.apk, release app: release am.apk) as assets/bin/am.apk, from its own
  * generated folder so variants built together can't mix them up.
@@ -1145,11 +1160,9 @@ androidComponents {
         variant.sources.kotlin?.addGeneratedSourceDirectory(generateStrings, GenerateStringsTask::outputDir)
         variant.sources.kotlin?.addGeneratedSourceDirectory(generateSettingsIndex, GenerateSettingsIndexTask::outputDir)
 
-        // Debug builds are their own app, ai.antidev ("AntiGem Dev"), so they install next to the release one. It must
-        // have the length of com.termux (10): the Termux packages are rewritten for it byte for byte.
-        // TEMPORARY: x86_64 debug builds stay ai.antigem while the x86_64 rootfs is made on the emulator (its backup
-        // must have ai.antigem paths). Remove `&& !isX86` once that rootfs is hosted.
-        if (variant.buildType == "debug" && !isX86) variant.applicationId.set("ai.antidev")
+        // Package IDs must have the same byte length as com.termux for TermuxRelocation.
+        // Keep ai.antigem on x86_64 debug while making that emulator rootfs with upstream paths.
+        if (variant.buildType == "debug") variant.applicationId.set(if (isX86) "ai.antigem" else "ai.bossdev")
 
         val amBuildType = if (variant.buildType == "release") "release" else "debug"
         val termuxAm = tasks.register<TermuxAmAssetTask>("termuxAm${variant.name.replaceFirstChar { it.uppercase() }}") {

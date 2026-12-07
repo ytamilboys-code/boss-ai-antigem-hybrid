@@ -13,13 +13,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.TimeUnit
 import ai.antigem.i18n.L
 
 private const val TAG = "AppUpdateManager"
-private const val DEFAULT_VERSION_URL = "https://raw.githubusercontent.com/antigem/antigem/standalone/version.json"
+private const val RELEASE_REPO = "ytamilboys-code/boss-ai-antigem-hybrid"
+private const val DEFAULT_VERSION_URL = "https://raw.githubusercontent.com/$RELEASE_REPO/boss-ai-hybrid/version.json"
 // the updater's prefs (UpdateCheckWorker keeps its "last notified" version there too)
 private const val UPDATE_PREFS = "app_update_prefs"
 // the version_code beta updates were turned on at (on a beta build: the beta's own, kept up to date by offNoticeDue)
@@ -111,7 +113,7 @@ class AppUpdateManager(private val context: Context) {
         versionJsonUrl: String = DEFAULT_VERSION_URL,
         forceCheck: Boolean = false
     ): Result<AppUpdateInfo?> = withContext(Dispatchers.IO) {
-        // a debug build is its own app (ai.antidev, debug key): a release APK can't install over it, so it never checks
+        // a debug build has its own package ID and key: a release APK can't install over it, so it never checks
         if (BuildConfig.DEBUG) return@withContext Result.failure(Exception("Update checks are off in debug builds."))
         try {
             val request = Request.Builder()
@@ -141,17 +143,9 @@ class AppUpdateManager(private val context: Context) {
             val changelog = release.changelog
             val isCritical = json.optBoolean("is_critical", false) || (BuildConfig.VERSION_CODE < minSupportedCode)
 
-            // each release (tag v<version>) has the app as AntiGem-v<version>.apk, the chroot build as
-            // AntiGem-v<version>-chroot.apk and the x86_64 build as AntiGem-v<version>-x86_64.apk
-            // (scripts/build_all_apks.sh): an install keeps getting its own kind
-            val downloadUrl = apkUrl(remoteVersionName, BuildConfig.APK_SUFFIX)
-
-            if (remoteVersionCode > BuildConfig.VERSION_CODE && downloadUrl.isNotBlank()) {
-                // Verify that the APK asset is actually published and downloadable on GitHub
-                if (!isPublished(downloadUrl)) {
-                    // Release is not yet fully published or APK is still building on CI
-                    return@withContext Result.success(null)
-                }
+            if (remoteVersionCode > BuildConfig.VERSION_CODE) {
+                val downloadUrl = findPublishedApk(remoteVersionName, BuildConfig.APK_SUFFIX)
+                    ?: return@withContext Result.success(null)
 
                 Result.success(
                     AppUpdateInfo(
@@ -197,23 +191,45 @@ class AppUpdateManager(private val context: Context) {
         else -> listOf(L.updater.appUpdateManager.generalImprovementsAndBugFixes)
     }
 
-    private fun apkUrl(versionName: String, suffix: String) =
-        "https://github.com/antigem/antigem/releases/download/v$versionName/AntiGem-v$versionName$suffix.apk"
-
-    /** Whether the release file is on GitHub (a release is published before CI has uploaded its APKs). */
-    private fun isPublished(url: String): Boolean = try {
-        val probe = Request.Builder()
-            .url(url)
-            .head()
-            .header("User-Agent", "antiGem-Updater/${BuildConfig.VERSION_NAME}")
-            .build()
-        httpClient.newCall(probe).execute().use { it.isSuccessful || it.isRedirect }
-    } catch (_: Exception) {
-        false
+    /** CI publishes numbered build tags. Find a published release with the APK for this version and variant. */
+    private fun findPublishedApk(versionName: String, suffix: String): String? {
+        val tagPrefix = "boss-ai-v$versionName-build."
+        val assetName = "BOSS-AI-v$versionName$suffix.apk"
+        var page = 1
+        while (true) {
+            val request = Request.Builder()
+                .url("https://api.github.com/repos/$RELEASE_REPO/releases?per_page=100&page=$page")
+                .header("Accept", "application/vnd.github+json")
+                .header("User-Agent", "BOSS-AI-Updater/${BuildConfig.VERSION_NAME}")
+                .build()
+            val releases = httpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return null
+                JSONArray(response.body?.string() ?: return null)
+            }
+            var latestRun = 0L
+            var downloadUrl: String? = null
+            for (index in 0 until releases.length()) {
+                val release = releases.getJSONObject(index)
+                val tag = release.optString("tag_name")
+                if (!tag.startsWith(tagPrefix)) continue
+                val run = tag.removePrefix(tagPrefix).toLongOrNull() ?: continue
+                if (release.optBoolean("draft") || run <= latestRun) continue
+                val assets = release.optJSONArray("assets") ?: continue
+                for (assetIndex in 0 until assets.length()) {
+                    val asset = assets.getJSONObject(assetIndex)
+                    if (asset.optString("name") != assetName || asset.optString("state") != "uploaded") continue
+                    latestRun = run
+                    downloadUrl = "https://github.com/$RELEASE_REPO/releases/download/$tagPrefix$run/$assetName"
+                    break
+                }
+            }
+            if (downloadUrl != null || releases.length() < 100) return downloadUrl
+            page++
+        }
     }
 
     /**
-     * The chroot build (AntiGem-v<version>-chroot.apk) for an install of the normal build, which has no Ubuntu chroot:
+     * The chroot build (BOSS-AI-v<version>-chroot.apk) for an install of the normal build, which has no Ubuntu chroot:
      * of the newest release when it has one (with beta updates on: the newest beta, see [releaseFor]), else of this app's
      * version. Same app and signing key, so it installs over this one and keeps all data.
      */
@@ -233,7 +249,7 @@ class AppUpdateManager(private val context: Context) {
                 if (latest != null && latest.first >= BuildConfig.VERSION_CODE && latest.second.isNotBlank()) add(latest.second)
                 add(BuildConfig.VERSION_NAME)
             }.distinct()
-            val url = versions.map { apkUrl(it, "-chroot") }.firstOrNull { isPublished(it) }
+            val url = versions.firstNotNullOfOrNull { findPublishedApk(it, "-chroot") }
             if (url != null) Result.success(url)
             else Result.failure(Exception("The chroot build of AntiGem ${versions.first()} is not on GitHub yet. Try again later, or open the releases page."))
         } catch (e: Exception) {

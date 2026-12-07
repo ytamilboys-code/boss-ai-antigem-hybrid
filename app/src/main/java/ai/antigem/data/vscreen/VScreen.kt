@@ -519,5 +519,6 @@ object VScreen {
 
     /** Apps of AntiGem itself never go onto the virtual screen. */
     fun isOwnPackage(pkg: String?): Boolean = pkg != null && (pkg.startsWith("ai.antigem") || pkg.startsWith("ai.antidev") ||
+        pkg.startsWith("ai.bossai1") || pkg.startsWith("ai.bossdev") ||
         (::appContext.isInitialized && pkg.startsWith(appContext.packageName)))
 }

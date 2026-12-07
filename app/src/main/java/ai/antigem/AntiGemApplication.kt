@@ -2,10 +2,7 @@ package ai.antigem
 
 import android.app.Application
 import android.content.Context
-import android.content.pm.PackageManager
-import android.content.pm.Signature
 import android.os.Build
-import android.widget.Toast
 import ai.antigem.data.adb.AdbConnectManager
 import ai.antigem.data.updater.PluginUpdateCheckWorker
 import ai.antigem.data.updater.UpdateCheckWorker
@@ -15,12 +12,10 @@ import com.telemetrydeck.sdk.TelemetryDeck
 import com.telemetrydeck.sdk.TelemetryDeckSessionManagerProvider
 import com.telemetrydeck.sdk.TelemetryDeckSignalProcessor
 import java.io.File
-import java.security.MessageDigest
 import java.util.UUID
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import ai.antigem.i18n.L
 
 class AntiGemApplication : Application(), coil.ImageLoaderFactory, androidx.work.Configuration.Provider {
     /**
@@ -141,20 +136,13 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory, androidx.work
         ai.antigem.data.pc.PcConnect.init(this)
         // the cloud project new Antigravity chats start in (Remote Agents), before the first chat is created
         ai.antigem.data.agent.agy.AgyCloud.init(this)
-        // Forks build with their own key, so only official release APKs report real usage.
-        if (!BuildConfig.DEBUG && !isOfficialRelease()) {
-            Toast.makeText(
-                this,
-                L.app.antiGemApplication.unofficialBuildAnalyticsDisabled,
-                Toast.LENGTH_LONG
-            ).show()
-            return
-        }
+        // Each fork opts in with its own TelemetryDeck app ID at build time.
+        if (BuildConfig.TELEMETRYDECK_APP_ID.isBlank()) return
         TelemetryDeck.start(
             this,
             TelemetryDeck.Builder()
-                .appID("5BE26330-812A-4293-AFB7-F5C98EAE4B82")
-                .namespace("ai.antigem")
+                .appID(BuildConfig.TELEMETRYDECK_APP_ID)
+                .namespace(packageName)
                 .defaultUser(SimpleTelemetryId.getUniqueUserId(this))
                 .testMode(BuildConfig.DEBUG)
                 .showDebugLogs(BuildConfig.DEBUG)
@@ -226,25 +214,6 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory, androidx.work
         private fun save() {
             runCatching { file.writeText(Json.encodeToString(serializer, queue)) }
         }
-    }
-
-    private fun isOfficialRelease(): Boolean = runCatching {
-        val signatures: Array<Signature>? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            val info = packageManager.getPackageInfo(packageName, PackageManager.GET_SIGNING_CERTIFICATES).signingInfo ?: return false
-            if (info.hasMultipleSigners()) info.apkContentsSigners else info.signingCertificateHistory
-        } else {
-            @Suppress("DEPRECATION")
-            packageManager.getPackageInfo(packageName, PackageManager.GET_SIGNATURES).signatures
-        }
-        signatures.orEmpty().any { sig ->
-            MessageDigest.getInstance("SHA-256").digest(sig.toByteArray())
-                .joinToString("") { "%02X".format(it) } == RELEASE_CERT_SHA256
-        }
-    }.getOrDefault(false)
-
-    private companion object {
-        // SHA-256 of the release.jks certificate (alias "antigem"). Public, safe to commit.
-        const val RELEASE_CERT_SHA256 = "CCF2C681063BA941641519E4EAC7F024E92880CCD06EED5070DAA9717380F315"
     }
 }
 

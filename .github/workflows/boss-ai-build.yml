@@ -1,0 +1,155 @@
+name: BOSS AI build and release
+
+on:
+  push:
+    branches: [boss-ai-hybrid]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/boss-ai-hybrid'
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.name }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Initialize TermuxAm
+        run: git submodule update --init --recursive termux-am
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: agy_ide_bridge/go.mod
+          cache-dependency-path: |
+            agy_ide_bridge/go.sum
+            netcap/go.sum
+
+      - name: Install Android SDK packages
+        shell: bash
+        run: |
+          sdkmanager --version
+          # Disable pipefail here because yes receives SIGPIPE when sdkmanager finishes.
+          (set +o pipefail; yes | sdkmanager --licenses)
+          sdkmanager 'platforms;android-37.1' 'platforms;android-36' 'build-tools;36.0.0'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Read release version
+        id: version
+        run: |
+          echo "name=$(python3 scripts/release_version.py name)" >> "$GITHUB_OUTPUT"
+          prerelease=false
+          if [[ "$(python3 scripts/release_version.py channel)" == beta ]]; then
+            prerelease=true
+          fi
+          echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
+
+      - name: Run ARM64 unit tests
+        run: ./gradlew :app:testDebugUnitTest -Pabi=arm64
+
+      - name: Build ARM64 debug APK
+        run: ./gradlew :app:assembleDebug -Pabi=arm64
+
+      - name: Sign and build ARM64 release APK and AAB
+        shell: bash
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          BOSS_AI_STORE_PASSWORD: ${{ secrets.BOSS_AI_STORE_PASSWORD }}
+          BOSS_AI_KEY_ALIAS: ${{ secrets.BOSS_AI_KEY_ALIAS }}
+          BOSS_AI_KEY_PASSWORD: ${{ secrets.BOSS_AI_KEY_PASSWORD }}
+        run: |
+          umask 077
+          export BOSS_AI_KEYSTORE_PATH="$RUNNER_TEMP/bossai-release.jks"
+          trap 'rm -f "$BOSS_AI_KEYSTORE_PATH"' EXIT
+          if [[ -n "$RELEASE_KEYSTORE_BASE64" ]]; then
+            : "${BOSS_AI_STORE_PASSWORD:?Set the BOSS_AI_STORE_PASSWORD secret}"
+            : "${BOSS_AI_KEY_PASSWORD:?Set the BOSS_AI_KEY_PASSWORD secret}"
+            printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$BOSS_AI_KEYSTORE_PATH"
+          else
+            BOSS_AI_STORE_PASSWORD=$(openssl rand -hex 32)
+            echo "::add-mask::$BOSS_AI_STORE_PASSWORD"
+            BOSS_AI_KEY_PASSWORD="$BOSS_AI_STORE_PASSWORD"
+            BOSS_AI_KEY_ALIAS=bossai
+            keytool -genkeypair -storetype JKS -keystore "$BOSS_AI_KEYSTORE_PATH" \
+              -storepass:env BOSS_AI_STORE_PASSWORD -keypass:env BOSS_AI_KEY_PASSWORD \
+              -alias "$BOSS_AI_KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 3650 \
+              -dname "CN=BOSS AI CI" -noprompt
+          fi
+          unset RELEASE_KEYSTORE_BASE64
+          ./gradlew :app:assembleRelease -Pabi=arm64 -Pnetcap=bundle
+          ./gradlew :app:bundleRelease -Pabi=arm64 -Pnetcap=bundle
+
+      - name: Verify signatures and collect build artifacts
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.name }}
+        run: |
+          shopt -s nullglob
+          debug=(app/build/outputs/apk/debug/*.apk)
+          release=(app/build/outputs/apk/release/*.apk)
+          bundle=(app/build/outputs/bundle/release/*.aab)
+          [[ ${#debug[@]} == 1 && ${#release[@]} == 1 && ${#bundle[@]} == 1 ]]
+          apksigner="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          "$apksigner" verify "${debug[0]}"
+          "$apksigner" verify "${release[0]}"
+          verification=$(LC_ALL=C jarsigner -verify "${bundle[0]}")
+          printf '%s\n' "$verification"
+          grep -Fxq 'jar verified.' <<< "$verification"
+
+          mkdir -p output
+          cp "${debug[0]}" "output/BOSS-AI-v$VERSION-debug.apk"
+          cp "${release[0]}" "output/BOSS-AI-v$VERSION.apk"
+          cp "${bundle[0]}" "output/BOSS-AI-v$VERSION.aab"
+          cp app/build/outputs/mapping/release/mapping.txt "output/BOSS-AI-v$VERSION-mapping.txt"
+
+      - name: Archive corresponding source
+        shell: bash
+        run: |
+          source_dir=$(mktemp -d "$RUNNER_TEMP/boss-ai-source.XXXXXX")
+          git archive HEAD | tar -xf - -C "$source_dir"
+          git -C termux-am archive --prefix=termux-am/ HEAD | tar -xf - -C "$source_dir"
+          test -f "$source_dir/LICENSE"
+          test -f "$source_dir/termux-am/LICENSE"
+          (cd "$source_dir" && zip -qry "$GITHUB_WORKSPACE/output/BOSS-AI-source.zip" .)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BOSS-AI-arm64
+          path: output/*
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: BOSS-AI-arm64
+          path: output
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: boss-ai-v${{ needs.build.outputs.version }}-build.${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          prerelease: ${{ needs.build.outputs.prerelease == 'true' }}
+          make_latest: ${{ needs.build.outputs.prerelease != 'true' }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: output/*
